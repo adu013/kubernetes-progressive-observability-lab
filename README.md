@@ -13,53 +13,59 @@ A hands-on Kubernetes DevOps lab deploying an instrumented **Python + Flask** an
 5. **`04-feat/prometheus-alert-rules`** — Custom `PrometheusRule` alerts (`HighSimulatedErrorRate`, `SlowPostgresQueries`, `DatabaseDown`) verified live via `/api/simulate`
 6. **`05-chore/ingress-and-runbook`** — Layer 7 NGINX Ingress routing (`/` and `/grafana`), automated `setup.sh` addon integration, and complete observability runbook
 
-## Current Architecture (`01-feat/kube-basics`)
+## Current Architecture (`02-feat/kube-prometheus-stack`)
 
 ```text
 Host Machine (http://localhost:8080)
        │
        ▼  (HostPort 8080 -> NodePort 30080 via kind extraPortMappings)
-flask-service (NodePort: 5000 -> 30080)
+flask-service (NodePort: 5000 -> 30080, port name: http)
+       │                                      ▲
+       ▼                                      │ scrapes /metrics (15s)
+flask-deployment (2 replicas, non-root)    ServiceMonitor (flask-api-monitor)
+       │                                      │
+       ▼                                      ▼
+postgres-service (Headless)         kube-prometheus-stack (namespace: monitoring)
+       │                            ├── Prometheus (retention: 2d, RAM-capped)
+       ▼                            ├── Grafana (admin/admin, ConfigMap sidecar)
+postgres-sts (StatefulSet)          └── Alertmanager + kube-state-metrics
        │
        ▼
-flask-deployment (2 replicas, non-root UID 1000)
-       │
-       ▼
-postgres-service (Headless, clusterIP: None)
-       │
-       ▼
-postgres-sts (StatefulSet, postgres:16-alpine, shared_buffers=64MB)
-       │
-       ▼
-postgres-data-postgres-sts-0 (PersistentVolumeClaim, 512Mi)
+postgres-data-postgres-sts-0 (PVC, 512Mi)
 ```
 
 ## Project Structure
+
 ```text
 .
 ├── .github/
 │   └── workflows/
-│       └── lint.yaml        # CI checks for YAML, Kubernetes schemas, and Bash scripts
+│       └── lint.yaml             # CI checks for YAML, Kubernetes/CRD schemas, and Bash scripts
 ├── app/
 │   ├── src/
 │   │   └── app/
-│   │       ├── __init__.py  # Flask application factory
-│   │       ├── config.py    # Environment configuration
-│   │       ├── models.py    # SQLAlchemy 2.0 Task model
-│   │       └── routes.py    # Health, readiness, tasks CRUD, and load simulator routes
+│   │       ├── __init__.py       # Flask application factory & Prometheus metrics setup
+│   │       ├── config.py         # Environment configuration
+│   │       ├── models.py         # SQLAlchemy 2.0 Task model
+│   │       └── routes.py         # Health, readiness, tasks CRUD, and load simulator routes
 │   ├── tests/
-│   │   └── test_app.py      # Pytest unit tests
-│   ├── Dockerfile           # Multi-stage, non-root Python 3.12-slim build
-│   └── requirements.txt     # Pinned runtime dependencies
+│   │   └── test_app.py           # Pytest unit tests
+│   ├── Dockerfile                # Multi-stage, non-root Python 3.12-slim build
+│   ├── entrypoint.sh             # Gunicorn multiprocess Prometheus cleanup & startup wrapper
+│   └── requirements.txt          # Pinned runtime dependencies
 ├── k8s/
-│   ├── flask.yaml           # Flask Deployment (2 replicas) and NodePort Service
-│   └── postgres.yaml        # Headless Service, postgres-sts StatefulSet, and PVC template
-├── kind-config.yaml         # 2-node kind cluster config (control-plane + worker)
-├── setup.sh                 # One-command cluster bootstrap and deployment script
-├── teardown.sh              # One-command cluster and local image cleanup script
-├── LICENSE                  # MIT License
+│   ├── flask.yaml                # Flask Deployment (2 replicas) and NodePort Service
+│   └── postgres.yaml             # Headless Service, postgres-sts StatefulSet, and PVC template
+├── monitoring/
+│   ├── servicemonitor.yaml       # Prometheus Operator ServiceMonitor scraping /metrics
+│   └── values.yaml               # RAM-tuned Helm values for kube-prometheus-stack
+├── kind-config.yaml              # 2-node kind cluster config (control-plane + worker)
+├── setup.sh                      # One-command cluster, app, and monitoring bootstrap script
+├── teardown.sh                   # One-command cluster and local image cleanup script
+├── LICENSE                       # MIT License
 └── README.md
 ```
+
 
 ## Quick Start: Automated Bootstrap
 ```bash
@@ -116,3 +122,18 @@ chmod +x setup.sh teardown.sh
 ```bash
 ./teardown.sh
 ```
+
+---
+
+## Observability Stack (Prometheus & Grafana)
+
+1. **Access Prometheus UI (`http://localhost:9090`):**
+   ```bash
+   kubectl port-forward -n monitoring svc/kube-prometheus-stack-prometheus 9090:9090
+   ```
+   * Open **Status -> Targets** and verify `serviceMonitor/monitoring/flask-api-monitor/0` is **`UP`**.
+2. **Access Grafana UI (`http://localhost:3000`):**
+   ```bash
+   kubectl port-forward -n monitoring svc/kube-prometheus-stack-grafana 3000:80
+   ```
+   * Login with username **`admin`** and password **`admin`**.
