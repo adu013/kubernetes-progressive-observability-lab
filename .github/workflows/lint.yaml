@@ -37,13 +37,25 @@ jobs:
               truthy:
                 allowed-values: ['true', 'false', 'on']
 
-      - name: Validate Kubernetes schemas (kubeconform)
+      - name: Install kubeconform
+        run: |
+          curl -sL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | tar xvzf -
+
+      - name: Validate core Kubernetes manifests  [files in dir => k8s/]
         run: |
           if [ -d "k8s" ]; then
-            curl -sL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | tar xvzf -
             ./kubeconform -summary -strict k8s/
           else
             echo "No k8s/ directory found yet; skipping schema validation."
+          fi
+
+      - name: Valicate Prometheus Operator CRDs (CustomResourceDefinition) [file in dir => monitoring/]
+        run: |
+          if [ -d "monitoring" ]; then
+            ./kubeconform -summary -strict \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+              -ignore-filename-pattern="values\.yaml"
+              monitoring/
           fi
 
       - name: Lint Bash scripts (shellcheck)
