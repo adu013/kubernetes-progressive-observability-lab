@@ -54,7 +54,7 @@ jobs:
           if [ -d "monitoring" ]; then
             ./kubeconform -summary -strict \
               -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-              -ignore-filename-pattern="values\.yaml"
+              -ignore-filename-pattern="values\.yaml" \
               monitoring/
           fi
 
