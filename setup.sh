@@ -3,6 +3,7 @@ set -euo pipefail
 
 CLUSTER_NAME="obs-lab-cluster"
 IMAGE_NAME="flask-app:v1"
+MONITORING_NS="monitoring"
 
 # Colored output helpers (shellcheck-safe)
 step() {
@@ -52,6 +53,26 @@ kubectl apply -f k8s/flask.yaml
 kubectl rollout status deployment/flask-deployment --timeout=120s
 success "Flask API (flask-deployment) is ready"
 
+step "Installing RAM-tuned kube-prometheu-stack via helm"
+helm repo add --force-update prometheus-community https://prometheus-community.github.io/helm-charts 2>&1 || true
+helm repo update >/dev/null
+helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+  --namespace "${MONITORING_NS}" \
+  --create-namespace \
+  -f monitoring/values.yaml \
+  --wait \
+  --timeout 5m
+success "kube-prometheus-stack is ready in namespace '${MONITORING_NS}'"
+
+step "Applying ServiceMonitor for Flask API"
+kubectl apply -f monitoring/servicemonitor.yaml
+success "ServiceMonitor (flask-api-monitor) applied"
+
 step "Cluster status"
 kubectl get statefulset,deployment,pods,svc,pvc
-success "Lab is live at http://localhost:8080"
+kubectl get pods -n "${MONITORING_NS}"
+
+printf "\n\033[1;32mLab is live!\033[0m\n"
+info "Flask API:     http://localhost:8080"
+info "Prometheus:    kubectl port-forward -n ${MONITORING_NS} svc/kube-prometheus-stack-prometheus 9090:9090"
+info "Grafana:       kubectl port-forward -n ${MONITORING_NS} svc/kube-prometheus-stack-grafana 3000:80 (admin / admin)"
