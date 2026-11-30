@@ -2,6 +2,17 @@
 
 A hands-on Kubernetes DevOps lab deploying an instrumented **Python + Flask** and **PostgreSQL** stack on a lightweight multi-node **kind** cluster—evolving progressively across raw manifests, **Kustomize** overlays, **Helm** charts, and **Prometheus + Grafana** observability.
 
+## Progressive Branch Roadmap
+
+1. **`00-feat/ci-validation`** — GitHub Actions CI linting (`yamllint`, `kubeconform -strict k8s/`, `shellcheck`)
+2. **`01-feat/kube-basics`** — Instrumented Flask + PostgreSQL app (`/metrics` + scrape annotations), non-root multi-stage Dockerfile, `postgres-sts` StatefulSet, `flask-deployment`, and `setup.sh` / `teardown.sh`
+3. **`02-feat/kustomize-overlays`** — Declarative `kustomize/base` and `overlays/{dev,prod}` with `configMapGenerator` rollout hashes, namespace isolation, and resource patches
+4. **`03-feat/helm-chart-packaging`** — Parameterized `helm/flask-app` chart with `values-dev.yaml`, `values-prod.yaml`, `_helpers.tpl`, and conditional `ServiceMonitor` / Ingress templates
+5. **`04-feat/kube-prometheus-stack`** — RAM-tuned `kube-prometheus-stack` deployment via Helm and `ServiceMonitor` auto-scraping `/metrics`
+6. **`05-feat/grafana-dashboards-alerts`** — Provisioned ConfigMap Grafana dashboards (HTTP RED signals + PostgreSQL latency) and custom `PrometheusRule` alerts tested via `/api/simulate`
+7. **`06-feat/ingress-gateway`** — Layer 7 NGINX Ingress routing `/` to Flask API and `/grafana` to Grafana
+8. **`07-chore/multi-mode-automation`** — Multi-mode `setup.sh --mode [raw|kustomize|helm]` and complete troubleshooting runbook
+
 ## Current Architecture (`01-feat/kube-basics`)
 
 ```text
