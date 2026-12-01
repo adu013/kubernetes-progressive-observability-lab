@@ -55,7 +55,7 @@ kubectl rollout status deployment/flask-deployment --timeout=120s
 success "Flask API (flask-deployment) is ready"
 
 step "Installing RAM-tuned kube-prometheus-stack via helm"
-helm repo add --force-update prometheus-community https://prometheus-community.github.io/helm-charts 2>&1
+helm repo add --force-update prometheus-community https://prometheus-community.github.io/helm-charts >/dev/null
 helm repo update >/dev/null
 helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
   --namespace "${MONITORING_NS}" \
