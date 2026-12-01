@@ -13,7 +13,7 @@ A hands-on Kubernetes DevOps lab deploying an instrumented **Python + Flask** an
 5. **`04-feat/prometheus-alert-rules`** — Custom `PrometheusRule` alerts (`HighSimulatedErrorRate`, `SlowPostgresQueries`, `DatabaseDown`) verified live via `/api/simulate`
 6. **`05-chore/ingress-and-runbook`** — Layer 7 NGINX Ingress routing (`/` and `/grafana`), automated `setup.sh` addon integration, and complete observability runbook
 
-## Current Architecture (`02-feat/kube-prometheus-stack`)
+## Current Architecture (`03-feat/grafana-dashboards-as-code`)
 
 ```text
 Host Machine (http://localhost:8080)
@@ -57,6 +57,7 @@ postgres-data-postgres-sts-0 (PVC, 512Mi)
 │   ├── flask.yaml                # Flask Deployment (2 replicas) and NodePort Service
 │   └── postgres.yaml             # Headless Service, postgres-sts StatefulSet, and PVC template
 ├── monitoring/
+│   ├── grafana-dashboard.yaml    # Provisioned Grafana dashboard ConfigMap (RED & DB latency)
 │   ├── servicemonitor.yaml       # Prometheus Operator ServiceMonitor scraping /metrics
 │   └── values.yaml               # RAM-tuned Helm values for kube-prometheus-stack
 ├── kind-config.yaml              # 2-node kind cluster config (control-plane + worker)
@@ -66,13 +67,9 @@ postgres-data-postgres-sts-0 (PVC, 512Mi)
 └── README.md
 ```
 
-
 ## Quick Start: Automated Bootstrap
 ```bash
 chmod +x setup.sh teardown.sh
-```
-
-```bash
 ./setup.sh
 ```
 
@@ -93,8 +90,21 @@ chmod +x setup.sh teardown.sh
    kubectl rollout status statefulset/postgres-sts
    kubectl rollout status deployment/flask-deployment
    ```
-
----
+4. **Install the RAM-tuned `kube-prometheus-stack` via Helm:**
+   ```bash
+   helm repo add --force-update prometheus-community https://prometheus-community.github.io/helm-charts
+   helm repo update
+   helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+     --namespace monitoring \
+     --create-namespace \
+     -f monitoring/values.yaml \
+     --wait
+   ```
+5. **Apply the `ServiceMonitor` and Grafana Dashboard `ConfigMap`:**
+   ```bash
+   kubectl apply -f monitoring/servicemonitor.yaml
+   kubectl apply -f monitoring/grafana-dashboard.yaml
+   ```
 
 ## Verification & API Endpoints
 
@@ -115,15 +125,11 @@ chmod +x setup.sh teardown.sh
   curl -s "http://localhost:8080/api/simulate?delay_ms=100&error_rate=0.2"
   ```
 
----
-
 ## Cleanup
 
 ```bash
 ./teardown.sh
 ```
-
----
 
 ## Observability Stack (Prometheus & Grafana)
 
@@ -136,4 +142,11 @@ chmod +x setup.sh teardown.sh
    ```bash
    kubectl port-forward -n monitoring svc/kube-prometheus-stack-grafana 3000:80
    ```
-   * Login with username **`admin`** and password **`admin`**.
+   * Login with **`admin`** / **`admin`**, open **Dashboards**, and select **`Flask API & PostgreSQL Observability`** (auto-provisioned via `grafana_dashboard: "1"` ConfigMap).
+   * **Provisioned Golden-Signal Panels:**
+     * **PostgreSQL Connectivity:** `max(app_database_up)` (`1` = `CONNECTED`, `0` = `DOWN`)
+     * **Active Simulated Requests:** `sum(app_inflight_simulate_requests)`
+     * **HTTP 5xx Error Rate (%):** `100 * (sum(rate(flask_http_request_total{status=~"5.."}[1m])) / sum(rate(flask_http_request_total[1m]))) or vector(0)`
+     * **HTTP Request Rate (RPS):** `sum by (endpoint, status) (rate(flask_http_request_total[1m]))`
+     * **HTTP P95 Latency:** `histogram_quantile(0.95, sum by (le, endpoint) (rate(flask_http_request_duration_seconds_bucket[1m])))`
+     * **PostgreSQL Query P95 Latency:** `histogram_quantile(0.95, sum by (le, operation) (rate(app_db_query_seconds_bucket[1m])))`
