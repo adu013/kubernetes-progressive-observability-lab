@@ -18,8 +18,8 @@ success() {
   printf "\033[1;32m  [OK]   %s\033[0m\n" "$1"
 }
 
-step "Checking prerequisities"
-for cmd in docker kind kubectl; do
+step "Checking prerequisites"
+for cmd in docker kind kubectl helm; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     printf "\033[1;31m[ERROR] '%s' is not installed or not in PATH.\033[0m\n" "$cmd" >&2
     exit 1
@@ -48,13 +48,14 @@ kubectl apply -f k8s/postgres.yaml
 kubectl rollout status sts/postgres-sts --timeout=120s
 success "PostgreSQL (postgres-sts) is ready"
 
-step "Deploying Flask API DEployment and NodePort Service"
+step "Deploying Flask API Deployment and NodePort Service"
 kubectl apply -f k8s/flask.yaml
+kubectl rollout restart deployment/flask-deployment
 kubectl rollout status deployment/flask-deployment --timeout=120s
 success "Flask API (flask-deployment) is ready"
 
-step "Installing RAM-tuned kube-prometheu-stack via helm"
-helm repo add --force-update prometheus-community https://prometheus-community.github.io/helm-charts 2>&1 || true
+step "Installing RAM-tuned kube-prometheus-stack via helm"
+helm repo add --force-update prometheus-community https://prometheus-community.github.io/helm-charts 2>&1
 helm repo update >/dev/null
 helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
   --namespace "${MONITORING_NS}" \
@@ -64,9 +65,10 @@ helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheu
   --timeout 5m
 success "kube-prometheus-stack is ready in namespace '${MONITORING_NS}'"
 
-step "Applying ServiceMonitor for Flask API"
+step "Applying ServiceMonitor and Grafana dashboard ConfigMap"
 kubectl apply -f monitoring/servicemonitor.yaml
-success "ServiceMonitor (flask-api-monitor) applied"
+kubectl apply -f monitoring/grafana-dashboard.yaml
+success "ServiceMonitor and Grafana dashboard provisioned"
 
 step "Cluster status"
 kubectl get statefulset,deployment,pods,svc,pvc
