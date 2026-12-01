@@ -68,6 +68,7 @@ success "kube-prometheus-stack is ready in namespace '${MONITORING_NS}'"
 step "Applying ServiceMonitor and Grafana dashboard ConfigMap"
 kubectl apply -f monitoring/servicemonitor.yaml
 kubectl apply -f monitoring/grafana-dashboard.yaml
+kubectl apply -f monitoring/prometheus-rules.yaml
 success "ServiceMonitor and Grafana dashboard provisioned"
 
 step "Cluster status"
