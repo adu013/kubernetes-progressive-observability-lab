@@ -13,7 +13,7 @@ A hands-on Kubernetes DevOps lab deploying an instrumented **Python + Flask** an
 5. **`04-feat/prometheus-alert-rules`** — Custom `PrometheusRule` alerts (`HighSimulatedErrorRate`, `SlowPostgresQueries`, `DatabaseDown`) verified live via `/api/simulate`
 6. **`05-chore/ingress-and-runbook`** — Layer 7 NGINX Ingress routing (`/` and `/grafana`), automated `setup.sh` addon integration, and complete observability runbook
 
-## Current Architecture (`03-feat/grafana-dashboards-as-code`)
+## Current Architecture (`04-feat/prometheus-alert-rules`)
 
 ```text
 Host Machine (http://localhost:8080)
@@ -26,8 +26,8 @@ flask-deployment (2 replicas, non-root)    ServiceMonitor (flask-api-monitor)
        │                                      │
        ▼                                      ▼
 postgres-service (Headless)         kube-prometheus-stack (namespace: monitoring)
-       │                            ├── Prometheus (retention: 2d, RAM-capped)
-       ▼                            ├── Grafana (admin/admin, ConfigMap sidecar)
+       │                            ├── Prometheus (retention: 2d, PrometheusRule alerts)
+       ▼                            ├── Grafana (admin/admin, ConfigMap dashboard sidecar)
 postgres-sts (StatefulSet)          └── Alertmanager + kube-state-metrics
        │
        ▼
@@ -58,6 +58,7 @@ postgres-data-postgres-sts-0 (PVC, 512Mi)
 │   └── postgres.yaml             # Headless Service, postgres-sts StatefulSet, and PVC template
 ├── monitoring/
 │   ├── grafana-dashboard.yaml    # Provisioned Grafana dashboard ConfigMap (RED & DB latency)
+│   ├── prometheus-rules.yaml     # PrometheusRule alerts (5xx error rate, P95 latency, DB down)
 │   ├── servicemonitor.yaml       # Prometheus Operator ServiceMonitor scraping /metrics
 │   └── values.yaml               # RAM-tuned Helm values for kube-prometheus-stack
 ├── kind-config.yaml              # 2-node kind cluster config (control-plane + worker)
@@ -104,6 +105,7 @@ chmod +x setup.sh teardown.sh
    ```bash
    kubectl apply -f monitoring/servicemonitor.yaml
    kubectl apply -f monitoring/grafana-dashboard.yaml
+   kubectl apply -f monitoring/prometheus-rules.yaml
    ```
 
 ## Verification & API Endpoints
@@ -150,3 +152,17 @@ chmod +x setup.sh teardown.sh
      * **HTTP Request Rate (RPS):** `sum by (endpoint, status) (rate(flask_http_request_total[1m]))`
      * **HTTP P95 Latency:** `histogram_quantile(0.95, sum by (le, endpoint) (rate(flask_http_request_duration_seconds_bucket[1m])))`
      * **PostgreSQL Query P95 Latency:** `histogram_quantile(0.95, sum by (le, operation) (rate(app_db_query_seconds_bucket[1m])))`
+
+## Alerting Rules & Chaos Verification (`PrometheusRule`)
+
+Custom SRE alerts are provisioned declaratively via `monitoring/prometheus-rules.yaml` (`release: kube-prometheus-stack`):
+* **`FlaskHighErrorRate` (`critical`):** Fires when HTTP 5xx error ratio exceeds `10%` for `30s`.
+* **`FlaskHighLatencyP95` (`warning`):** Fires when HTTP P95 response latency exceeds `500ms` for `30s`.
+* **`PostgresDatabaseDown` (`critical`):** Fires when `max(app_database_up) == 0` for `30s`.
+
+**Trigger Live Alert Firing (`INACTIVE` -> `PENDING` -> `FIRING`):**
+```bash
+for i in \$(seq 1 45); do
+  curl -s "http://localhost:8080/api/simulate?delay_ms=800&error_rate=0.8" > /dev/null
+  sleep 1
+done
