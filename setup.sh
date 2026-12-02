@@ -35,6 +35,14 @@ else
   success "Cluster '${CLUSTER_NAME}' created"
 fi
 
+step "Installing NGINX Ingress COntroller for kind"
+kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml
+kubectl wait --namespace ingress-nginx \
+  --for=condition=ready pod \
+  --selector=app.kubernetes.io/component=controller \
+  --timeout=180s
+success "NGINX Ingress Controller is ready"
+
 step "Building Docker image: ${IMAGE_NAME}"
 docker build -t "${IMAGE_NAME}" ./app
 success "Build ${IMAGE_NAME}"
@@ -71,11 +79,16 @@ kubectl apply -f monitoring/grafana-dashboard.yaml
 kubectl apply -f monitoring/prometheus-rules.yaml
 success "ServiceMonitor and Grafana dashboard provisioned"
 
+step "Applying Ingress routing rules"
+kubectl apply -f k8s/ingress.yaml
+kubectl apply -f monitoring/ingress.yaml
+success "Ingress routes active (/ -> Flask, grafana, /prometheus -> Prometheus)"
+
 step "Cluster status"
 kubectl get statefulset,deployment,pods,svc,pvc
 kubectl get pods -n "${MONITORING_NS}"
 
 printf "\n\033[1;32mLab is live!\033[0m\n"
-info "Flask API:     http://localhost:8080"
-info "Prometheus:    kubectl port-forward -n ${MONITORING_NS} svc/kube-prometheus-stack-prometheus 9090:9090"
-info "Grafana:       kubectl port-forward -n ${MONITORING_NS} svc/kube-prometheus-stack-grafana 3000:80 (admin / admin)"
+info "Flask API:     http://localhost               (and http://localhost:8080)"
+info "Prometheus:    http://localhost/grafana       (user:admin / password:admin)"
+info "Grafana:       http://localhost/prometheus"
