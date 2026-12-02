@@ -12,6 +12,9 @@ alertmanagerSpec:
 grafana:
   enabled: true
   adminPassword: admin
+  env:
+    GF_SERVER_ROOT_URL: "http://localhost/grafana"
+    GF_SERVER_SERVE_FROM_SUB_PATH: "true"
   resources:
     requests:
       cpu: 50m
@@ -28,6 +31,9 @@ grafana:
 
 prometheus:
   prometheusSpec:
+    externalUrl: http://localhost/prometheus
+    routePrefix: /prometheus
+    retention: 2d
     scrapeInterval: 15s
     # Allow Prometheus to discover ServiceMonitors & PrometheusRules
     # across all namespaces
